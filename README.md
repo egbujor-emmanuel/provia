@@ -87,7 +87,7 @@ All four attacks were refused on the same escrow; their receipts are in [evidenc
 
 ## Listed on Acta, with a receipt for every release
 
-Provia is registered on [Acta](https://acta.zkverify.io/agent/11372?network=sepolia), zkVerify's ERC-8004 agent registry, as **agent 11372** on Base Sepolia ([registration](https://sepolia.basescan.org/tx/0x72a7fa97eed4f2ea9afc53c50bc1e21107946148e6b49e3a8eac52aafd3e5876)). Pulse uptime monitoring is enrolled.
+Provia is registered on [Acta](https://acta.zkverify.io/agent/0x2c6c?network=sepolia), zkVerify's ERC-8004 agent registry, as **agent 11372** on Base Sepolia ([registration](https://sepolia.basescan.org/tx/0x72a7fa97eed4f2ea9afc53c50bc1e21107946148e6b49e3a8eac52aafd3e5876)). Pulse uptime monitoring is enrolled.
 
 After each release, the agent proves `circuits/src/release_receipt.circom`. It enforces the same rules as the escrow circuit (both include `lib/release_rules.circom`), with Acta's agent ID and `Poseidon(agentSecret)` as extra public signals. The agent verifies that proof on zkVerify, aggregates it to Base Sepolia, and records it through Acta's `ValidationGatewayV2` under proof type `provia-release-v1`. The gateway rebuilds the zkVerify leaf from the raw public signals, checks the agent ID and identity commitment Provia registered, and checks the aggregation on-chain. The receipt step on each release links to the result.
 

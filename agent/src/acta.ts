@@ -39,7 +39,7 @@ export const ACTA = {
   proofType: 'provia-release-v1',
   gateway: '0xbbdcb0C9C3B9ce60555fdF50cFB99802E7c33920',
   registry: '0x75a7f712635D7918563659795450ddE6751D71BC',
-  profileUrl: 'https://acta.zkverify.io/agent/11372?network=sepolia',
+  profileUrl: 'https://acta.zkverify.io/agent/0x2c6c?network=sepolia',
   /** Byte offsets into pubs_bytes (32 bytes per signal): see release_receipt.circom. */
   identityOffset: 32,
   agentIdOffset: 224,
