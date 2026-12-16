@@ -15,6 +15,7 @@ import { SCENARIOS, isScenario, startScenario, demoBuyer, DEMO_PRICE_KOBO, DEMO_
 import { REFUSALS } from './refusals.ts';
 import { RateLimiter } from './rate-limit.ts';
 import { HfReceiptMirror } from './hf-store.ts';
+import { ACTA, loadActaSetup, deriveAgentSecret } from './acta.ts';
 
 const env = process.env;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -35,6 +36,21 @@ if (env.HF_TOKEN && env.HF_RECEIPTS_REPO) {
   store.setMirror(mirror);
 }
 
+/** Acta recording is on when the one-time setup has run (evidence/acta.json) unless ACTA_RECORDING=off. */
+function actaDeps(deployerKey: string, kurierKey: string): DemoContext['acta'] {
+  const setup = loadActaSetup();
+  if (!setup || env.ACTA_RECORDING === 'off') return null;
+  return {
+    setup,
+    secret: deriveAgentSecret(deployerKey),
+    kurier: new KurierClient('testnet', kurierKey),
+    domainId: AGGREGATION_DOMAIN.baseSepolia,
+    chainId: BASE_SEPOLIA_CHAIN_ID,
+    ready: (p) => chain.waitActaReady(ACTA.gateway, p),
+    record: (p) => chain.sendActaValidation(ACTA.gateway, p),
+  };
+}
+
 const ctx: DemoContext | null =
   env.DEPLOYER_PRIVATE_KEY && env.KURIER_API_KEY_TESTNET
     ? {
@@ -48,8 +64,19 @@ const ctx: DemoContext | null =
         usedReferences: new Set<string>(),
         deployerKey: env.DEPLOYER_PRIVATE_KEY,
         lastReleasedReference: null,
+        acta: actaDeps(env.DEPLOYER_PRIVATE_KEY, env.KURIER_API_KEY_TESTNET),
       }
     : null;
+
+// An Acta step left running by a restart will never finish: say so instead of showing it as in progress.
+for (const r of store.list(500)) {
+  const a = r.steps.find((s) => s.key === 'acta' && s.status === 'running');
+  if (!a) continue;
+  a.status = 'error';
+  a.detail = 'interrupted by an agent restart; the release itself is final and unaffected';
+  a.endedAt = a.endedAt ?? new Date().toISOString();
+  store.save(r);
+}
 
 // Restore the replay target from the newest released honest receipt.
 if (ctx) {

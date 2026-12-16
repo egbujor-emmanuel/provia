@@ -12,6 +12,7 @@ RUN npm ci --workspace @provia/agent --include-workspace-root=false --ignore-scr
 COPY agent/src agent/src
 COPY circuits/artifacts circuits/artifacts
 COPY evidence/deployment-base-sepolia.json evidence/deployment-base-sepolia.json
+COPY evidence/acta.json evidence/acta.json
 RUN chown -R node:node /app
 USER node
 EXPOSE 10000

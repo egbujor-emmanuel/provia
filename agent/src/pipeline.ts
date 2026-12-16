@@ -5,7 +5,8 @@ import { REFUSALS, type RefusalCode } from './refusals.ts';
 import { parseClaimMessage } from './claim-parse.ts';
 import { verifyTransaction } from './paystack.ts';
 import { provePaystackTransaction, claimFromProofs, type FieldProof } from './zktls.ts';
-import { buildCircuitInput, nullifierFor } from './circuit-input.ts';
+import { buildCircuitInput, nullifierFor, type CircuitInput } from './circuit-input.ts';
+import { recordOnActa, ACTA, type ActaDeps } from './acta.ts';
 import { proveRelease } from './prover.ts';
 import { KurierClient, AGGREGATION_DOMAIN, BASE_SEPOLIA_CHAIN_ID, toAttestation } from './kurier.ts';
 import type { Chain, TxReceipt } from './chain.ts';
@@ -29,6 +30,8 @@ export interface PipelineDeps {
   readonly paystackKey: string | undefined;
   readonly usedReferences: Set<string>;
   readonly aggregationTimeoutMs?: number;
+  /** When set, every release is also recorded on Acta (acta.zkverify.io) in the background. */
+  readonly acta?: Omit<ActaDeps, 'onStatus'> | null;
 }
 
 class Refused extends Error {
@@ -157,12 +160,12 @@ export async function runClaim(deps: PipelineDeps, receipt: Receipt, message: st
       s.detail = 'all checks pass: success, trade currency, full amount, on time, this trade, unused';
     });
 
-    const { publicSignals, groth16, signals } = await step(store, receipt, 'groth16', 'Prove the policy (Groth16)', async (s) => {
+    const { publicSignals, groth16, signals, input } = await step(store, receipt, 'groth16', 'Prove the policy (Groth16)', async (s) => {
       const input = await buildCircuitInput(trade, claim);
       const out = await proveRelease(input);
       if (out.signals.nullifier !== nullifier) throw new Error('circuit nullifier differs from Poseidon(reference)');
       s.data = { publicSignals: out.publicSignals, claimCommit: out.signals.claimCommit.toString() };
-      return { publicSignals: out.publicSignals, groth16: out.proof, signals: out.signals };
+      return { publicSignals: out.publicSignals, groth16: out.proof, signals: out.signals, input };
     });
 
     const mainnet = deps.kurierMainnet
@@ -221,6 +224,7 @@ export async function runClaim(deps: PipelineDeps, receipt: Receipt, message: st
     await Promise.race([mainnet, new Promise((r) => setTimeout(r, MAINNET_GRACE_MS))]);
     receipt.outcome = 'released';
     receipt.steps.push({ key: 'done', title: 'Released', status: 'done', startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), detail: `paid ${onchain.tokenAmount} USDC units to ${onchain.recipient}`, links: { basescan: tx.url } });
+    if (deps.acta) void recordReleaseOnActa(deps.acta, store, receipt, input);
   } catch (e) {
     if (e instanceof Refused) {
       receipt.outcome = 'refused';
@@ -233,6 +237,41 @@ export async function runClaim(deps: PipelineDeps, receipt: Receipt, message: st
   if (reserved) inFlight.delete(reserved);
   store.save(receipt);
   return receipt;
+}
+
+/**
+ * Records a finished release on Acta as a background step. The release is already final, so this never
+ * changes the outcome and never throws: a failure is shown on the receipt and logged.
+ */
+export async function recordReleaseOnActa(acta: Omit<ActaDeps, 'onStatus'>, store: ReceiptStore, receipt: Receipt, input: CircuitInput): Promise<void> {
+  const s: ReceiptStep = { key: 'acta', title: `Record on Acta, zkVerify's agent registry (agent ${acta.setup.agentId})`, status: 'running', startedAt: new Date().toISOString() };
+  receipt.steps.push(s);
+  store.save(receipt);
+  try {
+    const res = await recordOnActa(
+      {
+        ...acta,
+        record: (p) => serialised(() => acta.record(p)),
+        onStatus: (text, links) => {
+          s.detail = text;
+          if (links) s.links = { ...(s.links ?? {}), ...links };
+          store.save(receipt);
+        },
+      },
+      input,
+    );
+    s.status = 'done';
+    s.detail = `recorded as Acta validation ${res.validationId ?? '(id pending)'} under proofType ${acta.setup.proofType}`;
+    s.links = { ...(s.links ?? {}), basescan: res.url, acta: ACTA.profileUrl };
+    s.data = { validationId: res.validationId, txHash: res.txHash, zkVerifyTxHash: res.zkVerifyTxHash, attestationId: res.attestationId, kurierJobId: res.jobId };
+  } catch (e) {
+    process.stderr.write(`acta receipt failed for ${receipt.id}: ${(e as Error).message}\n`);
+    s.status = 'error';
+    s.detail = 'not recorded on Acta this time; the release itself is final and unaffected';
+  } finally {
+    s.endedAt = new Date().toISOString();
+    store.save(receipt);
+  }
 }
 
 export { serialised };

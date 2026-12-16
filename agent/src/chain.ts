@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { ethers } from 'ethers';
 import type { AggregationAttestation } from './kurier.ts';
+import type { ActaValidationParams } from './acta.ts';
 
 const deploymentPath = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'evidence', 'deployment-base-sepolia.json');
 export const DEPLOYMENT = JSON.parse(readFileSync(deploymentPath, 'utf8')) as {
@@ -39,6 +40,16 @@ const ERC20_ABI = [
   'function allowance(address,address) view returns (uint256)',
   'function approve(address,uint256) returns (bool)',
 ];
+
+const GATEWAY_ABI = [
+  'function protocolFee() view returns (uint256)',
+  'function recordValidation((uint256 agentId, string proofType, bytes32 zkVerifyTxHash, bytes32 zkVerifyBlockHash, uint256 domainId, uint256 attestationId, bytes32 leaf, bytes32[] merklePath, uint256 leafCount, uint256 index, bytes pubsBytes, bytes32 vkHash, bytes32 versionHash) p) payable returns (uint256)',
+  'event AgentValidationRecorded(uint256 indexed agentId, uint256 indexed validationId, string proofType, uint256 attestationId, bytes32 leaf, bytes32 zkVerifyTxHash, bytes32 zkVerifyBlockHash)',
+];
+/** The gateway rejects a proof whose aggregation root has not yet been relayed to Base Sepolia. */
+const NOT_RELAYED = 'Attestation verification failed';
+const ACTA_ATTEMPTS = 15;
+const ACTA_RETRY_MS = 20_000;
 
 export const TRADE_STATES = ['None', 'Locked', 'Released', 'Refunded'] as const;
 export type TradeState = (typeof TRADE_STATES)[number];
@@ -184,5 +195,52 @@ export class Chain {
       throw new Error(`release would revert: ${revertReason(e)}`);
     }
     return this.#send(this.escrow.release(...params, await this.#fees()));
+  }
+
+  /**
+   * Read-only: simulates recordValidation until the gateway would accept it, retrying while the aggregation
+   * root is still being relayed to Base Sepolia. Holds no write lock, so other trades are never delayed.
+   */
+  async waitActaReady(
+    gateway: string,
+    p: ActaValidationParams,
+    sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  ): Promise<void> {
+    const contract = new ethers.Contract(gateway, GATEWAY_ABI, this.#requireSigner());
+    const fee = await contract.protocolFee();
+    const args = { ...p, merklePath: [...p.merklePath] };
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await contract.callStatic.recordValidation(args, { value: fee });
+        return;
+      } catch (e) {
+        const reason = (e as { reason?: string }).reason ?? (e as Error).message;
+        if (!reason.includes(NOT_RELAYED) || attempt >= ACTA_ATTEMPTS) throw new Error(`recordValidation would revert: ${reason.slice(0, 160)}`);
+        await sleep(ACTA_RETRY_MS);
+      }
+    }
+  }
+
+  /** Sends recordValidation with the exact protocol fee (the gateway rejects over- and under-payment). Simulated first. */
+  async sendActaValidation(gateway: string, p: ActaValidationParams): Promise<TxReceipt & { validationId: string | null }> {
+    const contract = new ethers.Contract(gateway, GATEWAY_ABI, this.#requireSigner());
+    const fee = await contract.protocolFee();
+    const args = { ...p, merklePath: [...p.merklePath] };
+    try {
+      await contract.callStatic.recordValidation(args, { value: fee });
+    } catch (e) {
+      throw new Error(`recordValidation would revert: ${revertReason(e)}`);
+    }
+    const sent = await contract.recordValidation(args, { value: fee, ...(await this.#fees()) });
+    const mined = await sent.wait(1);
+    const event = mined.events?.find((ev: ethers.Event) => ev.event === 'AgentValidationRecorded');
+    const validationId = event?.args?.validationId ? event.args.validationId.toString() : null;
+    return { hash: mined.transactionHash, block: mined.blockNumber, url: `${BASESCAN}/tx/${mined.transactionHash}`, validationId };
+  }
+
+  /** Wait, then send: for single-writer scripts (backfill) that have no shared write queue. */
+  async recordActaValidation(gateway: string, p: ActaValidationParams): Promise<TxReceipt & { validationId: string | null }> {
+    await this.waitActaReady(gateway, p);
+    return this.sendActaValidation(gateway, p);
   }
 }

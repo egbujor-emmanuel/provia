@@ -1,0 +1,34 @@
+{
+  "agentId": "11372",
+  "proofType": "provia-release-v1",
+  "vkHash": "0x6583a38ce979b8a7b34aa0f18bb8bc32eecc00675de2e4f9668711c5c5e00ddf",
+  "commitment": "0x1640b8125e065c0cd11ce695f5c0e614d9531099eeb73874169bd4108faa157b",
+  "owner": "0x1755E7CA81a3a907bB15637fD40Eb874ADb9815f",
+  "gateway": "0xbbdcb0C9C3B9ce60555fdF50cFB99802E7c33920",
+  "registry": "0x75a7f712635D7918563659795450ddE6751D71BC",
+  "ctxHash": "0x359ae2ccd87b570b49c699e3bb41c0b958bf229c8058a3dd04bd8ee2ac22c2a0",
+  "versionHash": "0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "offsets": {
+    "identity": 32,
+    "agentId": 224,
+    "agentIdLength": 32,
+    "littleEndian": true
+  },
+  "registrationTx": "0x72a7fa97eed4f2ea9afc53c50bc1e21107946148e6b49e3a8eac52aafd3e5876",
+  "pulseCommitmentTx": "0xec6618daf6d154209403d25608ac8f5eb0c64805c2ce942e091be6905105f36a",
+  "setupTxs": [
+    {
+      "label": "setProofTypeConfig",
+      "hash": "0x5b052bd392a8a1ecbd5ee25f379a11c8f40048a4f09c9ea8acacd314f6e85e9b"
+    },
+    {
+      "label": "setVkHash",
+      "hash": "0x2fbe650eead16fa0b528ecd517ef69dafb80837079354c28329522c730b14727"
+    },
+    {
+      "label": "registerAgentCommitment",
+      "hash": "0xab0767f1efbbda3e72ede519c3810092746751146c7211e0d270a9e3f770ff41"
+    }
+  ],
+  "checkedAt": "2026-12-16T18:57:34.692Z"
+}

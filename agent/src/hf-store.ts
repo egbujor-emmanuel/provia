@@ -8,7 +8,8 @@ const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint'
 export class HfReceiptMirror {
   readonly #repo: { type: 'dataset'; name: string };
   readonly #token: string;
-  readonly #mirrored = new Set<string>();
+  /** Receipt id → signature of what was last uploaded (outcome + step statuses). */
+  readonly #mirrored = new Map<string, string>();
 
   constructor(repoName: string, token: string) {
     this.#repo = { type: 'dataset', name: repoName };
@@ -43,7 +44,7 @@ export class HfReceiptMirror {
       try {
         const r = JSON.parse(await blob.text()) as Receipt;
         out.push(r);
-        this.#mirrored.add(r.id);
+        this.#mirrored.set(r.id, signature(r));
       } catch {
         /* skip a corrupt file rather than refusing to start */
       }
@@ -51,10 +52,12 @@ export class HfReceiptMirror {
     return out;
   }
 
-  /** Commits a finished receipt once; pending receipts are not mirrored. */
+  /** Commits a finished receipt, and again whenever a step's status changes; pending receipts are not mirrored. */
   async saveFinal(r: Receipt): Promise<void> {
-    if (r.outcome === 'pending' || this.#mirrored.has(r.id)) return;
-    this.#mirrored.add(r.id);
+    const sig = signature(r);
+    if (r.outcome === 'pending' || this.#mirrored.get(r.id) === sig) return;
+    const previous = this.#mirrored.get(r.id);
+    this.#mirrored.set(r.id, sig);
     try {
       await uploadFile({
         repo: this.#repo,
@@ -63,8 +66,14 @@ export class HfReceiptMirror {
         commitTitle: `receipt ${r.id} (${r.scenario}: ${r.outcome})`,
       });
     } catch (e) {
-      this.#mirrored.delete(r.id);
+      if (previous === undefined) this.#mirrored.delete(r.id);
+      else this.#mirrored.set(r.id, previous);
       process.stderr.write(`receipt mirror failed for ${r.id}: ${(e as Error).message}\n`);
     }
   }
+}
+
+/** What decides a re-upload: the outcome and every step's status (not timestamps or progress text). */
+function signature(r: Receipt): string {
+  return `${r.outcome}|${r.steps.map((s) => `${s.key}:${s.status}`).join(',')}`;
 }

@@ -85,15 +85,31 @@ All four attacks were refused on the same escrow; their receipts are in [evidenc
 | zkVerify proxy (Base Sepolia) | `0x0807C544D38aE7729f8798388d89Be6502A1e8A8` |
 | Release-policy vkHash (registered on Kurier testnet and mainnet) | `0x23abe0175caa02a03514d25fb4812e6ef5f2cee9a9f03800cafae54735446e14` |
 
+## Listed on Acta, with a receipt for every release
+
+Provia is registered on [Acta](https://acta.zkverify.io/agent/11372?network=sepolia), zkVerify's ERC-8004 agent registry, as **agent 11372** on Base Sepolia ([registration](https://sepolia.basescan.org/tx/0x72a7fa97eed4f2ea9afc53c50bc1e21107946148e6b49e3a8eac52aafd3e5876)). Pulse uptime monitoring is enrolled.
+
+After each release, the agent proves `circuits/src/release_receipt.circom`. It enforces the same rules as the escrow circuit (both include `lib/release_rules.circom`), with Acta's agent ID and `Poseidon(agentSecret)` as extra public signals. The agent verifies that proof on zkVerify, aggregates it to Base Sepolia, and records it through Acta's `ValidationGatewayV2` under proof type `provia-release-v1`. The gateway rebuilds the zkVerify leaf from the raw public signals, checks the agent ID and identity commitment Provia registered, and checks the aggregation on-chain. The receipt step on each release links to the result.
+
+| Step | Proof |
+|---|---|
+| Claim proof type `provia-release-v1` | [Basescan](https://sepolia.basescan.org/tx/0x5b052bd392a8a1ecbd5ee25f379a11c8f40048a4f09c9ea8acacd314f6e85e9b) |
+| Allowlist the receipt VK `0x6583…0ddf` (Kurier testnet) | [Basescan](https://sepolia.basescan.org/tx/0x2fbe650eead16fa0b528ecd517ef69dafb80837079354c28329522c730b14727) |
+| Register the identity commitment for agent 11372 | [Basescan](https://sepolia.basescan.org/tx/0xab0767f1efbbda3e72ede519c3810092746751146c7211e0d270a9e3f770ff41) |
+| First release receipt (Acta validation 63127) | [Basescan](https://sepolia.basescan.org/tx/0x48dbac98ff9401be811974710eb17e80d5e87f99de4919946a1cba0afa587665) |
+| Backfilled release receipts (validations 63128, 63129, 63130) | [63128](https://sepolia.basescan.org/tx/0xef79cf8c45c27d66ddf796a0581fdb65ed999370f0ba9b02625516d59756a2f1) · [63129](https://sepolia.basescan.org/tx/0x703a2360399f7c1098fe412e5ed7106414d4c12077c5fba2cb591b7fcf7b9c48) · [63130](https://sepolia.basescan.org/tx/0x52a6c076ff349b06ceedcf3b44b6148eb100835428310b24a204b7fcad66aeb4) |
+
+Only releases are recorded: the deployed gateway writes `passed=true` for every validation, so a refusal recorded there would read as a pass. Refusals stay on Provia's own receipts. Earlier releases were backfilled with `agent/scripts/acta-backfill.ts`, which rebuilds each input from the zkTLS-revealed fields. It records nothing unless the rebuilt `claimCommit` equals the original escrow proof's and the trade is `Released` on-chain; the results are in `evidence/acta-backfill.json`. Setup: `agent/scripts/acta-setup.ts`, with the result in `evidence/acta.json`.
+
 ## Tests
 
-`npm run verify` runs the agent typecheck and 58 tests: 10 circuit, 13 contract, 35 agent. Each attack class has a named test at every layer; see [THREAT_MODEL.md](THREAT_MODEL.md).
+`npm run verify` runs the agent typecheck and 75 tests: 19 circuit, 13 contract, 43 agent. Each attack class has a named test at every layer; see [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## Repository
 
 | Path | What |
 |---|---|
-| `circuits/` | `release_policy.circom` (Groth16/BN128), frozen proving artifacts |
+| `circuits/` | `release_policy.circom` (escrow) and `release_receipt.circom` (Acta), sharing `lib/release_rules.circom`; Groth16/BN128 artifacts |
 | `contracts/` | `ProviaEscrow.sol` (Hardhat) |
 | `agent/` | Node/TypeScript agent: trade API, release pipeline, zkTLS, prover, Kurier, Agent Games endpoint |
 | `web/` | Next.js site: live escrow data, the truth lens, attack lab, receipts |
